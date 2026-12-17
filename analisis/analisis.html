@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Analisis Data — Jaga Pangan</title>
+  <link rel="stylesheet" href="{% url 'analisis:serve_css' %}?v=20261217n">
+</head>
+<body>
+  <header class="sppg-header">
+    <div class="sppg-header-inner">
+      <div class="sppg-header-top">
+        <div class="sppg-brand">
+          <div class="sppg-logo">
+            <img
+              src="https://images.seeklogo.com/logo-png/62/1/badan-gizi-nasional-logo-png_seeklogo-621679.png"
+              onerror="if(!this.dataset.retry){this.dataset.retry='1';this.src='https://images.seeklogo.com/logo-png/62/2/badan-gizi-nasional-logo-png_seeklogo-621679.png';}"
+              alt="Logo Badan Gizi Nasional"
+              style="width: 30px; height: 30px; object-fit: contain; border-radius: 50%; display: block;"
+            >
+          </div>
+          <div>
+            <div class="sppg-brand-title">Jaga Pangan</div>
+            <div class="sppg-brand-sub">Monitoring Gudang Kering SPPG</div>
+          </div>
+        </div>
+
+        <div class="sppg-header-actions">
+          <div class="sppg-status-pill">
+            <span class="sppg-status-dot"></span>
+            <span id="header-clock">--.--.--</span>
+          </div>
+          <button type="button" class="btn-primary" id="btn-install-app">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Instal Aplikasi</span>
+          </button>
+          <button type="button" class="sppg-menu-toggle" id="btn-mobile-menu" aria-label="Buka menu">☰</button>
+        </div>
+      </div>
+
+      <nav class="sppg-nav" id="sppg-nav">
+        <a class="nav-tab" href="{% url 'monitoring:index' %}#monitoring">Monitoring</a>
+        <a class="nav-tab" href="{% url 'monitoring:index' %}#riwayat">Riwayat Data</a>
+        <a class="nav-tab" href="{% url 'kontrol:index' %}">Kontrol</a>
+        <a class="nav-tab active" href="{% url 'analisis:index' %}">Analisis Data</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="sppg-main">
+    <div class="page-head-row">
+      <div>
+        <h1 class="page-title">Analisis Data</h1>
+        <p class="page-subtitle">Evaluasi anomali kronologis (70% latih · 30% uji) menggunakan Isolation Forest &amp; One-Class SVM (RBF)</p>
+      </div>
+      <div class="page-head-actions">
+        <button type="button" class="btn-primary" id="btn-run-analysis">Jalankan Analisis</button>
+      </div>
+    </div>
+
+    <div class="analysis-workspace">
+      <aside class="analysis-rail">
+        <section class="panel-card">
+          <div class="panel-label">Parameter Sensor</div>
+
+          <div class="sensor-checklist">
+            <div class="sensor-item">
+              <span class="sensor-dot"></span>
+              <span class="sensor-check-body">
+                <span class="sensor-check-title">Suhu Ruang</span>
+                <span class="sensor-check-meta">°C · SHT31</span>
+              </span>
+            </div>
+
+            <div class="sensor-item">
+              <span class="sensor-dot"></span>
+              <span class="sensor-check-body">
+                <span class="sensor-check-title">Kelembapan</span>
+                <span class="sensor-check-meta">% RH · SHT31</span>
+              </span>
+            </div>
+
+            <div class="sensor-item">
+              <span class="sensor-dot"></span>
+              <span class="sensor-check-body">
+                <span class="sensor-check-title">Gas MQ-135</span>
+                <span class="sensor-check-meta">ADC · Kualitas Udara</span>
+              </span>
+            </div>
+
+            <div class="sensor-item">
+              <span class="sensor-dot"></span>
+              <span class="sensor-check-body">
+                <span class="sensor-check-title">Debu PM2.5</span>
+                <span class="sensor-check-meta">µg/m³ · Sharp GP2Y</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="progress-wrap" id="ml-progress-wrap" hidden>
+            <div class="progress-meta">
+              <span id="ml-progress-label">Memproses data Supabase...</span>
+              <strong id="ml-progress-pct">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="ml-progress-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="error-banner" id="ml-error-banner" hidden></div>
+        </section>
+
+        <section class="panel-card">
+          <div class="panel-label">Ringkasan Dataset</div>
+          <dl class="ledger-list">
+            <div class="ledger-row">
+              <dt>Total terambil</dt>
+              <dd id="sum-raw">–</dd>
+            </div>
+            <div class="ledger-row">
+              <dt>Data latih (70%)</dt>
+              <dd id="sum-train">–</dd>
+            </div>
+            <div class="ledger-row">
+              <dt>Data uji (30%)</dt>
+              <dd id="sum-test">–</dd>
+            </div>
+          </dl>
+        </section>
+      </aside>
+
+      <div class="analysis-canvas">
+        <section class="panel-card">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Perbandingan 2 Metode (30% Data Uji)</h2>
+              <p class="section-sub">Proporsi tingkat risiko Aman (&lt;50), Anomali Ringan (50–79), dan Anomali Kritis (≥80)</p>
+            </div>
+            <div class="tier-legend">
+              <span><i class="dot dot-aman"></i> Aman</span>
+              <span><i class="dot dot-ringan"></i> Ringan</span>
+              <span><i class="dot dot-kritis"></i> Kritis</span>
+            </div>
+          </div>
+
+          <div class="empty-box" id="compare-empty">
+            Klik <strong>Jalankan Analisis</strong> untuk membandingkan distribusi risiko Isolation Forest dan One-Class SVM (RBF).
+          </div>
+
+          <div class="method-compare-grid" id="compare-content" hidden>
+            <div class="method-card" id="card-if"></div>
+            <div class="method-card" id="card-ocsvm"></div>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Grafik Skor Risiko Anomali (0–100)</h2>
+              <p class="section-sub">Tren skor terkalibrasi sepanjang segmen data uji kronologis</p>
+            </div>
+            <div class="tier-legend">
+              <span><i class="dot dot-if"></i> Isolation Forest</span>
+              <span><i class="dot dot-svm"></i> One-Class SVM</span>
+            </div>
+          </div>
+
+          <div class="empty-box" id="chart-empty">
+            Grafik tren skor risiko akan tampil setelah analisis selesai.
+          </div>
+
+          <div class="chart-stage" id="chart-stage" hidden>
+            <div id="ml-risk-chart"></div>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Rincian per Pembacaan Data</h2>
+              <p class="section-sub" id="table-count-sub">Menampilkan 50 baris per halaman</p>
+            </div>
+            <div class="table-controls">
+              <select class="select-sm" id="ml-detail-filter" aria-label="Filter tingkat risiko">
+                <option value="all">Semua Data</option>
+                <option value="test_only">Hanya Data Uji (30%)</option>
+                <option value="aman">Aman</option>
+                <option value="ringan">Anomali Ringan</option>
+                <option value="kritis">Anomali Kritis</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Suhu / RH / Gas / Debu</th>
+                  <th>IF (Risiko)</th>
+                  <th>Skor IF</th>
+                  <th>OC-SVM (Risiko)</th>
+                  <th>Skor SVM</th>
+                  <th>Kunci</th>
+                </tr>
+              </thead>
+              <tbody id="ml-detail-body">
+                <tr>
+                  <td colspan="7" class="table-empty-cell">Belum ada data. Klik <strong>Jalankan Analisis</strong> untuk memulai.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="pagination-bar" id="ml-pagination-bar" hidden>
+            <div class="pagination-info" id="ml-pagination-info"></div>
+            <div class="pagination-controls" id="ml-pagination-controls"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div class="sppg-toast" id="sppg-toast" role="status" aria-live="polite"></div>
+
+  <script>
+    window.SPPG_ANALISIS = {
+      csrfToken: "{{ csrf_token }}",
+      apiRunUrl: "{% url 'analisis:api_run' %}",
+      apiStatusUrl: "{% url 'analisis:api_status' '__JOB_ID__' %}"
+    };
+  </script>
+  <script src="{% url 'analisis:serve_js' %}?v=20261217h"></script>
+</body>
+</html>

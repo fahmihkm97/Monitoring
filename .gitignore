@@ -1,0 +1,13 @@
+.env
+.env.*
+secrets.h
+**/secrets.h
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+db.sqlite3
+staticfiles/
+.vscode/
+.DS_Store
+Thumbs.db

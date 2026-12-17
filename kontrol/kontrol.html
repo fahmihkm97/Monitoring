@@ -1,0 +1,197 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kontrol — SPPG Monitor</title>
+  <link rel="stylesheet" href="{% static 'kontrol.css' %}?v=20261214">
+</head>
+<body>
+  <header class="sppg-header">
+    <div class="sppg-header-inner">
+      <div class="sppg-header-top">
+        <div class="sppg-brand">
+          <div class="sppg-logo">
+            <img
+              src="https://images.seeklogo.com/logo-png/62/1/badan-gizi-nasional-logo-png_seeklogo-621679.png"
+              onerror="if(!this.dataset.retry){this.dataset.retry='1';this.src='https://images.seeklogo.com/logo-png/62/2/badan-gizi-nasional-logo-png_seeklogo-621679.png';}"
+              alt="Logo Badan Gizi Nasional"
+              style="width: 30px; height: 30px; object-fit: contain; border-radius: 50%; display: block;"
+            >
+          </div>
+          <div>
+            <div class="sppg-brand-title">Jaga Pangan</div>
+            <div class="sppg-brand-sub">Monitoring Gudang Kering SPPG</div>
+          </div>
+        </div>
+
+        <div class="sppg-header-actions">
+          <div class="sppg-status-pill">
+            <span class="sppg-status-dot"></span>
+            <span id="liveClock">00.00.00</span>
+          </div>
+          <button type="button" class="btn-primary" id="btn-install-app">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Instal Aplikasi</span>
+          </button>
+          <button type="button" class="sppg-menu-toggle" id="btn-mobile-menu" aria-label="Buka menu">☰</button>
+        </div>
+      </div>
+
+      <nav class="sppg-nav" id="sppg-nav">
+        <a class="nav-tab" href="{% url 'monitoring:index' %}#monitoring">Monitoring</a>
+        <a class="nav-tab" href="{% url 'monitoring:index' %}#riwayat">Riwayat Data</a>
+        <a class="nav-tab active" href="{% url 'kontrol:index' %}">Kontrol</a>
+        <a class="nav-tab" href="{% url 'analisis:index' %}">Analisis Data</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="sppg-main">
+    <div class="page-header-row">
+      <h1 class="page-title">Kontrol</h1>
+    </div>
+
+    <section class="ctrl-group">
+      <div class="ctrl-group-head">
+        <div>
+          <h2 class="ctrl-group-title">Sistem</h2>
+        </div>
+      </div>
+
+      <div class="unit-grid-2">
+        <div class="unit-cell {% if not controls.power %}is-off{% endif %}" id="cell-power">
+          <div class="unit-top">
+            <div>
+              <div class="unit-name">Power utama</div>
+              <div class="unit-desc">Daya utama perangkat</div>
+            </div>
+            <label class="switch" aria-label="Power utama">
+              <input type="checkbox" class="ctrl-toggle" data-key="power" {% if controls.power %}checked{% endif %}>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="unit-bottom">
+            <span class="unit-status {% if not controls.power %}is-off{% endif %}" id="state-power">
+              <span class="unit-status-dot"></span>
+              <span class="unit-status-label">{% if controls.power %}Menyala{% else %}Mati{% endif %}</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="unit-cell" id="cell-mute">
+          <div class="unit-top">
+            <div>
+              <div class="unit-name">Mute alarm</div>
+              <div class="unit-desc">Suara peringatan</div>
+            </div>
+            <label class="switch" aria-label="Mute alarm">
+              <input type="checkbox" class="ctrl-toggle" data-key="mute" {% if controls.mute %}checked{% endif %}>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="unit-bottom">
+            <span class="unit-status {% if controls.mute %}is-warn{% endif %}" id="state-mute">
+              <span class="unit-status-dot"></span>
+              <span class="unit-status-label">{% if controls.mute %}Dibisukan{% else %}Berbunyi{% endif %}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ctrl-group">
+      <div class="ctrl-group-head">
+        <div>
+          <h2 class="ctrl-group-title">Sensor</h2>
+        </div>
+        <button type="button" class="btn-ghost" id="btn-enable-all-sensors" style="gap: 6px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>Aktifkan Semua Sensor</span>
+        </button>
+      </div>
+
+      <div class="unit-grid-3">
+        <div class="unit-cell {% if not controls.sht31 %}is-off{% endif %}" id="cell-sht31">
+          <div class="unit-top">
+            <div>
+              <div class="unit-name">SHT31</div>
+              <div class="unit-desc">Suhu dan kelembapan</div>
+            </div>
+            <label class="switch" aria-label="SHT31">
+              <input type="checkbox" class="ctrl-toggle sensor-toggle" data-key="sht31" {% if controls.sht31 %}checked{% endif %}>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="unit-bottom">
+            <span class="unit-status {% if not controls.sht31 %}is-off{% endif %}" id="state-sht31">
+              <span class="unit-status-dot"></span>
+              <span class="unit-status-label">{% if controls.sht31 %}Aktif{% else %}Nonaktif{% endif %}</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="unit-cell {% if not controls.mq135 %}is-off{% endif %}" id="cell-mq135">
+          <div class="unit-top">
+            <div>
+              <div class="unit-name">MQ-135</div>
+              <div class="unit-desc">Kualitas udara</div>
+            </div>
+            <label class="switch" aria-label="MQ-135">
+              <input type="checkbox" class="ctrl-toggle sensor-toggle" data-key="mq135" {% if controls.mq135 %}checked{% endif %}>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="unit-bottom">
+            <span class="unit-status {% if not controls.mq135 %}is-off{% endif %}" id="state-mq135">
+              <span class="unit-status-dot"></span>
+              <span class="unit-status-label">{% if controls.mq135 %}Aktif{% else %}Nonaktif{% endif %}</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="unit-cell {% if not controls.sharp %}is-off{% endif %}" id="cell-sharp">
+          <div class="unit-top">
+            <div>
+              <div class="unit-name">Sharp GP2Y</div>
+              <div class="unit-desc">Debu PM2.5</div>
+            </div>
+            <label class="switch" aria-label="Sharp GP2Y">
+              <input type="checkbox" class="ctrl-toggle sensor-toggle" data-key="sharp" {% if controls.sharp %}checked{% endif %}>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="unit-bottom">
+            <span class="unit-status {% if not controls.sharp %}is-off{% endif %}" id="state-sharp">
+              <span class="unit-status-dot"></span>
+              <span class="unit-status-label">{% if controls.sharp %}Aktif{% else %}Nonaktif{% endif %}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="sppg-toast" id="sppg-toast" role="status" aria-live="polite"></div>
+
+  <script>
+    window.SPPG_KONTROL = {
+      csrfToken: "{{ csrf_token }}",
+      apiToggleUrl: "{% url 'kontrol:api_toggle' %}"
+    };
+  </script>
+  <script src="{% static 'kontrol.js' %}?v=20261214"></script>
+</body>
+</html>
