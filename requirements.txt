@@ -1,1 +1,6 @@
-Django>=5.0,<6.0
+Django==5.2.6
+joblib==1.6.0
+numpy==2.2.6
+pandas==3.1.2
+scikit-learn==1.9.1
+scipy==1.14.0
