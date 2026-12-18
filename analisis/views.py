@@ -3,7 +3,6 @@ import json
 import threading
 import time
 import traceback
-import uuid
 from pathlib import Path
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
@@ -11,9 +10,9 @@ from django.views.decorators.http import require_POST
 from .services import run_sppg_ml_analysis
 
 APP_DIR = Path(__file__).resolve().parent
-ANALYSIS_JOBS = {}
+CACHE_TTL_SECONDS = 300
 LAST_RESULTS_CACHE = {}
-JOBS_LOCK = threading.Lock()
+CACHE_LOCK = threading.Lock()
 
 TIER_NAMES = [
     "Aman (Normal)",
@@ -22,34 +21,34 @@ TIER_NAMES = [
 ]
 
 
-def _cleanup_old_jobs():
+def _normalize_features(raw_features):
+    if isinstance(raw_features, str):
+        features = [f.strip() for f in raw_features.split(",") if f.strip()]
+    elif isinstance(raw_features, list):
+        features = [str(f).strip() for f in raw_features if str(f).strip()]
+    else:
+        features = []
+    return features if features else ["suhu", "kelembapan", "gas", "debu"]
+
+
+def _get_cached_result(cache_key):
     now = time.time()
-    expired = [jid for jid, job in ANALYSIS_JOBS.items() if now - job.get("created_at", now) > 900]
-    for jid in expired:
-        ANALYSIS_JOBS.pop(jid, None)
+    with CACHE_LOCK:
+        entry = LAST_RESULTS_CACHE.get(cache_key)
+        if not entry:
+            return None
+        if now - entry["ts"] > CACHE_TTL_SECONDS:
+            LAST_RESULTS_CACHE.pop(cache_key, None)
+            return None
+        return entry["result"]
 
 
-def _worker_run_analysis(job_id: str, features: list):
-    def update_progress(percent: int, message: str):
-        with JOBS_LOCK:
-            if job_id in ANALYSIS_JOBS:
-                ANALYSIS_JOBS[job_id]["percent"] = percent
-
-    try:
-        result = run_sppg_ml_analysis(selected_features=features, progress_callback=update_progress)
-        cache_key = tuple(sorted(features))
-        with JOBS_LOCK:
-            LAST_RESULTS_CACHE[cache_key] = result
-            if job_id in ANALYSIS_JOBS:
-                ANALYSIS_JOBS[job_id]["status"] = "done"
-                ANALYSIS_JOBS[job_id]["percent"] = 100
-                ANALYSIS_JOBS[job_id]["result"] = result
-    except Exception as exc:
-        traceback.print_exc()
-        with JOBS_LOCK:
-            if job_id in ANALYSIS_JOBS:
-                ANALYSIS_JOBS[job_id]["status"] = "error"
-                ANALYSIS_JOBS[job_id]["error"] = str(exc)
+def _set_cached_result(cache_key, result):
+    with CACHE_LOCK:
+        LAST_RESULTS_CACHE[cache_key] = {
+            "ts": time.time(),
+            "result": result,
+        }
 
 
 def index(request):
@@ -70,139 +69,81 @@ def serve_js(request):
 def api_run(request):
     try:
         payload = json.loads(request.body.decode("utf-8"))
-        features = payload.get("features", ["suhu", "kelembapan", "gas", "debu"])
-        force = bool(payload.get("force", False))
+        if not isinstance(payload, dict):
+            payload = {}
     except (ValueError, UnicodeDecodeError):
-        features = ["suhu", "kelembapan", "gas", "debu"]
-        force = False
+        payload = {}
 
-    if not features:
-        features = ["suhu", "kelembapan", "gas", "debu"]
-
-    cache_key = tuple(sorted(features))
-    with JOBS_LOCK:
-        _cleanup_old_jobs()
-
-        for jid, job in ANALYSIS_JOBS.items():
-            if job.get("status") == "running" and job.get("cache_key") == cache_key:
-                return JsonResponse({
-                    "ok": True,
-                    "cached": False,
-                    "resumed": True,
-                    "job_id": jid,
-                    "percent": job.get("percent", 1),
-                })
-
-        if not force:
-            cached = LAST_RESULTS_CACHE.get(cache_key)
-            if cached is not None:
-                return JsonResponse({
-                    "ok": True,
-                    "cached": True,
-                    "percent": 100,
-                    "result": cached,
-                })
-
-        job_id = uuid.uuid4().hex
-        ANALYSIS_JOBS[job_id] = {
-            "status": "running",
-            "percent": 1,
-            "result": None,
-            "error": None,
-            "cache_key": cache_key,
-            "created_at": time.time(),
-        }
-
-    thread = threading.Thread(target=_worker_run_analysis, args=(job_id, features), daemon=True)
-    thread.start()
-
-    return JsonResponse({"ok": True, "cached": False, "job_id": job_id, "percent": 1})
-
-
-def api_latest(request):
-    features_param = request.GET.get("features", "suhu,kelembapan,gas,debu")
-    features = [f.strip() for f in features_param.split(",") if f.strip()]
-    if not features:
-        features = ["suhu", "kelembapan", "gas", "debu"]
+    features = _normalize_features(payload.get("features"))
+    force = bool(payload.get("force", False))
     cache_key = tuple(sorted(features))
 
-    with JOBS_LOCK:
-        _cleanup_old_jobs()
-
-        for jid, job in sorted(
-            ANALYSIS_JOBS.items(),
-            key=lambda kv: kv[1].get("created_at", 0),
-            reverse=True,
-        ):
-            if job.get("status") == "running" and job.get("cache_key") == cache_key:
-                return JsonResponse({
-                    "ok": True,
-                    "status": "running",
-                    "job_id": jid,
-                    "percent": job.get("percent", 1),
-                })
-
-        cached = LAST_RESULTS_CACHE.get(cache_key)
+    if not force:
+        cached = _get_cached_result(cache_key)
         if cached is not None:
             return JsonResponse({
                 "ok": True,
-                "status": "done",
+                "cached": True,
                 "percent": 100,
+                "elapsed_ms": 0,
                 "result": cached,
             })
 
+    t0 = time.perf_counter()
+    try:
+        result = run_sppg_ml_analysis(selected_features=features)
+    except Exception as exc:
+        traceback.print_exc()
+        return JsonResponse(
+            {
+                "ok": False,
+                "status": "error",
+                "error": str(exc) or "Terjadi kesalahan saat memproses analisis.",
+            },
+            status=500,
+        )
+
+    elapsed_ms = int((time.perf_counter() - t0) * 1000)
+    _set_cached_result(cache_key, result)
+
+    return JsonResponse({
+        "ok": True,
+        "cached": False,
+        "percent": 100,
+        "elapsed_ms": elapsed_ms,
+        "result": result,
+    })
+
+
+def api_latest(request):
+    features = _normalize_features(request.GET.get("features", "suhu,kelembapan,gas,debu"))
+    cache_key = tuple(sorted(features))
+    cached = _get_cached_result(cache_key)
+    if cached is not None:
+        return JsonResponse({
+            "ok": True,
+            "status": "done",
+            "percent": 100,
+            "result": cached,
+        })
     return JsonResponse({"ok": True, "status": "idle"})
 
 
 def api_status(request, job_id):
-    with JOBS_LOCK:
-        job = ANALYSIS_JOBS.get(job_id)
-        if not job:
-            return JsonResponse(
-                {"ok": False, "status": "error", "error": "Sesi analisis tidak ditemukan."},
-                status=404,
-            )
-
-        status = job["status"]
-        percent = job["percent"]
-
-        if status == "done":
-            return JsonResponse({
-                "ok": True,
-                "status": "done",
-                "percent": 100,
-                "result": job["result"],
-            })
-
-        if status == "error":
-            return JsonResponse({
-                "ok": False,
-                "status": "error",
-                "percent": percent,
-                "error": job["error"] or "Terjadi kesalahan saat memproses analisis.",
-            }, status=500)
-
-        return JsonResponse({
-            "ok": True,
-            "status": "running",
-            "percent": percent,
-        })
+    return JsonResponse(
+        {"ok": False, "status": "error", "error": "Mode job background dinonaktifkan."},
+        status=404,
+    )
 
 
 def download_csv(request):
-    features_param = request.GET.get("features", "suhu,kelembapan,gas,debu")
-    features = [f.strip() for f in features_param.split(",") if f.strip()]
-    if not features:
-        features = ["suhu", "kelembapan", "gas", "debu"]
-
+    features = _normalize_features(request.GET.get("features", "suhu,kelembapan,gas,debu"))
     cache_key = tuple(sorted(features))
-    with JOBS_LOCK:
-        result = LAST_RESULTS_CACHE.get(cache_key)
+    result = _get_cached_result(cache_key)
 
     if result is None:
         result = run_sppg_ml_analysis(selected_features=features)
-        with JOBS_LOCK:
-            LAST_RESULTS_CACHE[cache_key] = result
+        _set_cached_result(cache_key, result)
 
     response = HttpResponse(content_type="text/csv; charset=utf-8-sig")
     response["Content-Disposition"] = 'attachment; filename="sppg_analisis_ml.csv"'

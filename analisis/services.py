@@ -1,11 +1,14 @@
+import gzip
+import http.client
 import json
+import math
 import os
 import re
 import socket
+import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import joblib
@@ -31,6 +34,11 @@ OCSVM_NU = 0.05
 OCSVM_MAX_TRAIN_SAMPLES = 15000
 OCSVM_CACHE_SIZE_MB = 1000
 
+FETCH_PAGE_SIZE = 1000
+FETCH_MAX_WORKERS = 6
+FETCH_TIMEOUT_SEC = 25
+FETCH_MAX_RETRIES = 3
+
 FEATURE_KEY_MAP = {
     "suhu": "suhu_ruang",
     "suhu_ruang": "suhu_ruang",
@@ -48,6 +56,13 @@ SENSOR_HEALTH_FLAG = {
     "kelembapan": "ok_dht",
     "kadar_gas": "ok_gas",
     "debu_pm25": "ok_sharp",
+}
+
+_JOBLIB_LOCK = threading.Lock()
+_JOBLIB_CACHE = {
+    "path": None,
+    "mtime": None,
+    "bundle_comp": None,
 }
 
 
@@ -77,96 +92,6 @@ def _get_supabase_config():
     return url, key, table
 
 
-def _fetch_supabase_df(progress_callback=None):
-    """Mengambil seluruh baris data sensor dari Supabase dengan keyset pagination, retry, dan adaptive batch."""
-    url, key, table = _get_supabase_config()
-    if not url or not key:
-        raise RuntimeError(
-            "Konfigurasi Supabase belum diisi. Set SUPABASE_URL dan SUPABASE_KEY "
-            "di settings.py atau environment variable."
-        )
-
-    base_page_size = 1000
-    current_limit = base_page_size
-    max_retries = 4
-    last_id = None
-    offset = 0
-    all_rows = []
-    encoded_table = urllib.parse.quote(table)
-
-    while True:
-        batch = None
-        last_exc = None
-
-        for attempt in range(1, max_retries + 1):
-            if last_id is not None:
-                endpoint = f"{url}/rest/v1/{encoded_table}?select=*&id=gt.{last_id}&order=id.asc&limit={current_limit}"
-                headers = {
-                    "apikey": key,
-                    "Authorization": f"Bearer {key}",
-                    "Accept": "application/json",
-                }
-            else:
-                endpoint = f"{url}/rest/v1/{encoded_table}?select=*&order=id.asc&limit={current_limit}"
-                headers = {
-                    "apikey": key,
-                    "Authorization": f"Bearer {key}",
-                    "Accept": "application/json",
-                    "Range-Unit": "items",
-                    "Range": f"{offset}-{offset + current_limit - 1}",
-                }
-
-            req = urllib.request.Request(endpoint, headers=headers, method="GET")
-            try:
-                with urllib.request.urlopen(req, timeout=60) as resp:
-                    raw = resp.read().decode("utf-8")
-                    batch = json.loads(raw)
-                break
-            except urllib.error.HTTPError as exc:
-                detail = exc.read().decode("utf-8", errors="ignore")
-                if exc.code in (500, 502, 503, 504) and attempt < max_retries:
-                    last_exc = exc
-                    time.sleep(min(5.0, 1.5 * attempt))
-                    continue
-                raise RuntimeError(f"Gagal mengambil data dari Supabase (HTTP {exc.code}): {detail}") from exc
-            except (TimeoutError, socket.timeout, urllib.error.URLError) as exc:
-                last_exc = exc
-                if attempt < max_retries:
-                    if attempt >= 2 and current_limit > 250:
-                        current_limit = max(250, current_limit // 2)
-                    time.sleep(min(5.0, 1.5 * attempt))
-                    continue
-                reason = getattr(exc, "reason", str(exc))
-                raise RuntimeError(f"Koneksi ke Supabase gagal/timeout setelah {max_retries}x coba: {reason}") from exc
-
-        if batch is None and last_exc is not None:
-            raise RuntimeError(f"Koneksi ke Supabase gagal: {last_exc}") from last_exc
-
-        if not isinstance(batch, list) or len(batch) == 0:
-            break
-
-        all_rows.extend(batch)
-        if "id" in batch[-1] and batch[-1]["id"] is not None:
-            last_id = batch[-1]["id"]
-        else:
-            offset += len(batch)
-
-        if callable(progress_callback):
-            pct = min(22, 6 + int(len(all_rows) / 33500))
-            progress_callback(pct, "")
-
-        if len(batch) < current_limit:
-            break
-
-        if current_limit < base_page_size:
-            current_limit = min(base_page_size, current_limit * 2)
-
-    if not all_rows:
-        raise ValueError(f"Tidak ada data pada tabel Supabase '{table}'.")
-
-    return pd.DataFrame(all_rows)
-
-
 def _normalize_col(name: str) -> str:
     return re.sub(r"\s+", " ", str(name).strip().lower())
 
@@ -183,6 +108,274 @@ def _find_column(columns, candidates):
             if key in norm_name:
                 return orig_name
     return None
+
+
+def _format_select_col(col: str) -> str:
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", col):
+        return col
+    escaped = col.replace('"', '""')
+    return f'"{escaped}"'
+
+
+def _build_select_param(sample_cols) -> str:
+    time_col = _find_column(sample_cols, ["timestamp", "waktu", "created_at", "datetime", "tanggal"])
+    key_col = _find_column(sample_cols, ["key", "record_key", "firebase_key", "id"])
+    status_col = next((c for c in sample_cols if _normalize_col(c) == "status"), None)
+
+    sensor_cols = [
+        _find_column(sample_cols, ["suhu_ruang", "suhu ruang", "suhu", "temperature", "temp"]),
+        _find_column(sample_cols, ["kelembapan", "kelembaban", "humidity"]),
+        _find_column(sample_cols, ["kadar_gas", "kadar gas", "gas", "mq135", "mq-135"]),
+        _find_column(sample_cols, ["debu_pm25", "debu pm2.5", "pm2.5", "pm25", "debu"]),
+    ]
+    if any(c is None for c in sensor_cols):
+        return "*"
+
+    flag_cols = [
+        _find_column(sample_cols, [flag])
+        for flag in ("ok_dht", "ok_gas", "ok_sharp")
+    ]
+    id_col = "id" if "id" in sample_cols else None
+
+    needed = []
+    for col in [id_col, key_col, time_col, status_col, *flag_cols, *sensor_cols]:
+        if col and col not in needed:
+            needed.append(col)
+
+    if not needed:
+        return "*"
+    return urllib.parse.quote(",".join(_format_select_col(c) for c in needed), safe=",")
+
+
+class _SupabaseClient:
+    """Klien HTTP keep-alive dengan gzip agar tidak mengulang handshake TLS setiap batch."""
+
+    def __init__(self, base_url: str, key: str, timeout: int = FETCH_TIMEOUT_SEC):
+        parsed = urllib.parse.urlparse(base_url)
+        if not parsed.hostname:
+            raise RuntimeError(f"SUPABASE_URL tidak valid: {base_url}")
+        self.scheme = (parsed.scheme or "https").lower()
+        self.host = parsed.hostname
+        self.port = parsed.port
+        self.base_path = parsed.path.rstrip("/")
+        self.key = key
+        self.timeout = timeout
+        self._conn = None
+
+    def _ensure_conn(self):
+        if self._conn is None:
+            if self.scheme == "http":
+                self._conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+            else:
+                self._conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout)
+        return self._conn
+
+    def close(self):
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except OSError:
+                pass
+            self._conn = None
+
+    def get_json(self, path_and_query: str, extra_headers=None, max_retries: int = FETCH_MAX_RETRIES):
+        full_path = f"{self.base_path}{path_and_query}"
+        headers = {
+            "apikey": self.key,
+            "Authorization": f"Bearer {self.key}",
+            "Accept": "application/json",
+            "Accept-Encoding": "gzip",
+            "Connection": "keep-alive",
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+
+        last_exc = None
+        for attempt in range(1, max_retries + 1):
+            try:
+                conn = self._ensure_conn()
+                conn.request("GET", full_path, headers=headers)
+                resp = conn.getresponse()
+                raw = resp.read()
+                status = resp.status
+                enc = (resp.getheader("Content-Encoding") or "").lower()
+
+                if "gzip" in enc and raw:
+                    raw = gzip.decompress(raw)
+
+                if status in (200, 206):
+                    return json.loads(raw.decode("utf-8"))
+
+                detail = raw.decode("utf-8", errors="ignore")
+                if status in (429, 500, 502, 503, 504) and attempt < max_retries:
+                    last_exc = RuntimeError(f"HTTP {status}: {detail}")
+                    self.close()
+                    time.sleep(min(3.0, 0.8 * attempt))
+                    continue
+                raise RuntimeError(f"Gagal mengambil data dari Supabase (HTTP {status}): {detail}")
+            except (http.client.HTTPException, OSError, TimeoutError, socket.timeout, ValueError) as exc:
+                last_exc = exc
+                self.close()
+                if attempt < max_retries:
+                    time.sleep(min(3.0, 0.8 * attempt))
+                    continue
+                raise RuntimeError(
+                    f"Koneksi ke Supabase gagal/timeout setelah {max_retries}x coba: {exc}"
+                ) from exc
+
+        raise RuntimeError(f"Koneksi ke Supabase gagal: {last_exc}") from last_exc
+
+
+def _fetch_id_chunk(url: str, key: str, encoded_table: str, select_param: str, lo_id: int, hi_id: int):
+    client = _SupabaseClient(url, key)
+    rows = []
+    next_gte = lo_id
+    current_limit = FETCH_PAGE_SIZE
+    try:
+        while next_gte <= hi_id:
+            endpoint = (
+                f"/rest/v1/{encoded_table}"
+                f"?select={select_param}&id=gte.{next_gte}&id=lte.{hi_id}"
+                f"&order=id.asc&limit={current_limit}"
+            )
+            try:
+                batch = client.get_json(endpoint)
+            except RuntimeError:
+                if current_limit > 250:
+                    current_limit = max(250, current_limit // 2)
+                    batch = client.get_json(
+                        f"/rest/v1/{encoded_table}"
+                        f"?select={select_param}&id=gte.{next_gte}&id=lte.{hi_id}"
+                        f"&order=id.asc&limit={current_limit}"
+                    )
+                else:
+                    raise
+
+            if not isinstance(batch, list) or len(batch) == 0:
+                break
+
+            rows.extend(batch)
+            last_id = batch[-1].get("id")
+            if last_id is None or len(batch) < current_limit:
+                break
+            next_gte = int(last_id) + 1
+            if current_limit < FETCH_PAGE_SIZE:
+                current_limit = min(FETCH_PAGE_SIZE, current_limit * 2)
+        return rows
+    finally:
+        client.close()
+
+
+def _fetch_sequential(client: _SupabaseClient, encoded_table: str, select_param: str, has_id: bool, progress_callback=None):
+    all_rows = []
+    current_limit = FETCH_PAGE_SIZE
+    last_id = None
+    offset = 0
+
+    while True:
+        extra_headers = None
+        if has_id:
+            if last_id is not None:
+                safe_last = urllib.parse.quote(str(last_id), safe="")
+                endpoint = (
+                    f"/rest/v1/{encoded_table}"
+                    f"?select={select_param}&id=gt.{safe_last}&order=id.asc&limit={current_limit}"
+                )
+            else:
+                endpoint = (
+                    f"/rest/v1/{encoded_table}"
+                    f"?select={select_param}&order=id.asc&limit={current_limit}"
+                )
+        else:
+            endpoint = f"/rest/v1/{encoded_table}?select={select_param}&limit={current_limit}"
+            extra_headers = {
+                "Range-Unit": "items",
+                "Range": f"{offset}-{offset + current_limit - 1}",
+            }
+
+        batch = client.get_json(endpoint, extra_headers=extra_headers)
+        if not isinstance(batch, list) or len(batch) == 0:
+            break
+
+        all_rows.extend(batch)
+        if has_id and batch[-1].get("id") is not None:
+            last_id = batch[-1]["id"]
+        else:
+            offset += len(batch)
+
+        if callable(progress_callback):
+            pct = min(22, 6 + int(len(all_rows) / 3000))
+            progress_callback(pct, "")
+
+        if len(batch) < current_limit:
+            break
+    return all_rows
+
+
+def _fetch_supabase_df(progress_callback=None):
+    """Mengambil seluruh data sensor dari Supabase secara cepat (kolom minimal, gzip, keep-alive, paralel)."""
+    url, key, table = _get_supabase_config()
+    if not url or not key:
+        raise RuntimeError(
+            "Konfigurasi Supabase belum diisi. Set SUPABASE_URL dan SUPABASE_KEY "
+            "di settings.py atau environment variable."
+        )
+
+    encoded_table = urllib.parse.quote(table, safe="")
+    client = _SupabaseClient(url, key)
+    try:
+        sample = client.get_json(f"/rest/v1/{encoded_table}?select=*&limit=1")
+        if not isinstance(sample, list) or len(sample) == 0:
+            raise ValueError(f"Tidak ada data pada tabel Supabase '{table}'.")
+
+        sample_cols = list(sample[0].keys())
+        select_param = _build_select_param(sample_cols)
+        has_id = "id" in sample[0]
+
+        if has_id:
+            min_rows = client.get_json(f"/rest/v1/{encoded_table}?select=id&order=id.asc&limit=1")
+            max_rows = client.get_json(f"/rest/v1/{encoded_table}?select=id&order=id.desc&limit=1")
+            min_id = min_rows[0].get("id") if isinstance(min_rows, list) and min_rows else None
+            max_id = max_rows[0].get("id") if isinstance(max_rows, list) and max_rows else None
+
+            if (
+                isinstance(min_id, int)
+                and not isinstance(min_id, bool)
+                and isinstance(max_id, int)
+                and not isinstance(max_id, bool)
+                and (max_id - min_id + 1) >= 2000
+            ):
+                span = max_id - min_id + 1
+                num_workers = min(FETCH_MAX_WORKERS, max(2, math.ceil(span / 2000)))
+                chunk_size = math.ceil(span / num_workers)
+                ranges = []
+                for i in range(num_workers):
+                    lo = min_id + i * chunk_size
+                    hi = min(max_id, lo + chunk_size - 1)
+                    if lo <= max_id:
+                        ranges.append((lo, hi))
+
+                with ThreadPoolExecutor(max_workers=len(ranges)) as pool:
+                    futures = [
+                        pool.submit(_fetch_id_chunk, url, key, encoded_table, select_param, lo, hi)
+                        for lo, hi in ranges
+                    ]
+                    all_rows = []
+                    for fut in futures:
+                        all_rows.extend(fut.result())
+
+                if not all_rows:
+                    raise ValueError(f"Tidak ada data pada tabel Supabase '{table}'.")
+                return pd.DataFrame(all_rows)
+
+        all_rows = _fetch_sequential(client, encoded_table, select_param, has_id, progress_callback=progress_callback)
+    finally:
+        client.close()
+
+    if not all_rows:
+        raise ValueError(f"Tidak ada data pada tabel Supabase '{table}'.")
+
+    return pd.DataFrame(all_rows)
 
 
 def _parse_numeric(val):
@@ -207,6 +400,37 @@ def _parse_numeric(val):
     return float(m.group(0)) if m else np.nan
 
 
+def _parse_numeric_series(series: pd.Series) -> pd.Series:
+    """Konversi numerik ter-vektorisasi; fallback regex hanya untuk baris string yang gagal."""
+    if pd.api.types.is_bool_dtype(series):
+        return pd.Series(np.nan, index=series.index, dtype=float)
+    if pd.api.types.is_numeric_dtype(series):
+        arr = series.to_numpy(dtype=float, na_value=np.nan)
+        arr = np.where(np.isfinite(arr), arr, np.nan)
+        return pd.Series(arr, index=series.index, dtype=float)
+
+    num = pd.to_numeric(series, errors="coerce").astype(float)
+    raw_vals = series.to_numpy()
+    if any(type(v) is bool for v in raw_vals):
+        bool_mask = np.fromiter((type(v) is bool for v in raw_vals), dtype=bool, count=len(raw_vals))
+        num = num.mask(bool_mask, np.nan)
+
+    bad_mask = series.notna() & num.isna()
+    if bad_mask.any():
+        num.loc[bad_mask] = series.loc[bad_mask].map(_parse_numeric).astype(float)
+
+    return num.where(np.isfinite(num), np.nan)
+
+
+def _truthy_false_mask(series: pd.Series) -> pd.Series:
+    if pd.api.types.is_bool_dtype(series):
+        return ~series.fillna(True).astype(bool)
+    if pd.api.types.is_numeric_dtype(series):
+        return series == 0
+    s = series.astype(str).str.strip().str.lower()
+    return series.notna() & s.isin(("false", "0", "no", "off"))
+
+
 def _parse_timestamp_series(series: pd.Series) -> pd.Series:
     """Mendukung string ISO/timestamptz maupun Unix epoch dan mengonversi ke Asia/Jakarta."""
     tz_name = getattr(settings, "TIME_ZONE", "Asia/Jakarta") or "Asia/Jakarta"
@@ -214,7 +438,11 @@ def _parse_timestamp_series(series: pd.Series) -> pd.Series:
     is_numeric = num_vals.notna() & (series.astype(str).str.strip() != "")
     if is_numeric.all():
         ms = np.where(num_vals.abs() < 1e11, num_vals * 1000.0, num_vals)
-        return pd.to_datetime(ms, unit="ms", errors="coerce", utc=True).dt.tz_convert(tz_name).dt.tz_localize(None)
+        return (
+            pd.to_datetime(ms, unit="ms", errors="coerce", utc=True)
+            .dt.tz_convert(tz_name)
+            .dt.tz_localize(None)
+        )
     parsed = pd.to_datetime(series, errors="coerce", utc=True)
     if parsed.notna().any():
         try:
@@ -222,14 +450,6 @@ def _parse_timestamp_series(series: pd.Series) -> pd.Series:
         except TypeError:
             return parsed
     return pd.to_datetime(series, errors="coerce")
-
-
-def _is_truthy_false(val) -> bool:
-    if isinstance(val, bool):
-        return val is False
-    if val is None or (isinstance(val, float) and np.isnan(val)):
-        return False
-    return str(val).strip().lower() in ("false", "0", "no", "off")
 
 
 def kalibrasi_skor_anomali(raw_decision_scores: np.ndarray, ref_decision_scores: np.ndarray):
@@ -258,7 +478,7 @@ def klasifikasi_3_tingkat_codes(pred_bin: np.ndarray, score_cal: np.ndarray) -> 
 def _find_aligned_joblib():
     base = Path(settings.BASE_DIR)
     app_dir = Path(__file__).resolve().parent
-    for folder in [base, base / "ml_models", base / "models", app_dir, app_dir / "models"]:
+    for folder in [base / "ml_models", base, base / "models", app_dir, app_dir / "models"]:
         candidate = folder / "model_sppg_aligned_web.joblib"
         if candidate.exists():
             return candidate
@@ -348,6 +568,39 @@ def _extract_bundle_components(bundle):
     }
 
 
+def _load_aligned_joblib_cached():
+    joblib_path = _find_aligned_joblib()
+    if joblib_path is None:
+        return None, None
+
+    try:
+        mtime = joblib_path.stat().st_mtime
+    except OSError:
+        return None, None
+
+    with _JOBLIB_LOCK:
+        if (
+            _JOBLIB_CACHE["path"] == str(joblib_path)
+            and _JOBLIB_CACHE["mtime"] == mtime
+            and _JOBLIB_CACHE["bundle_comp"] is not None
+        ):
+            return joblib_path, _JOBLIB_CACHE["bundle_comp"]
+
+        try:
+            raw_bundle = joblib.load(joblib_path)
+            bundle_comp = _extract_bundle_components(raw_bundle)
+            if bundle_comp is None:
+                print("[SPPG] Struktur bundle joblib tidak lengkap, fallback ke sklearn.")
+                return None, None
+            _JOBLIB_CACHE["path"] = str(joblib_path)
+            _JOBLIB_CACHE["mtime"] = mtime
+            _JOBLIB_CACHE["bundle_comp"] = bundle_comp
+            return joblib_path, bundle_comp
+        except Exception as exc:
+            print(f"[SPPG] Gagal memuat {joblib_path}: {exc}")
+            return None, None
+
+
 def _build_feature_matrix(work_df: pd.DataFrame, active_sensors: list):
     feat_df = pd.DataFrame(index=work_df.index)
     feature_names = []
@@ -406,11 +659,11 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
         flag_name = SENSOR_HEALTH_FLAG.get(sensor)
         flag_col = _find_column(df.columns, [flag_name]) if flag_name else None
         if flag_col is not None:
-            valid_mask &= ~df[flag_col].map(_is_truthy_false)
+            valid_mask &= ~_truthy_false_mask(df[flag_col])
 
     parsed_sensors = {}
     for std_name in ALL_BASE_SENSORS:
-        col_vals = df[sensor_mapping[std_name]].map(_parse_numeric).astype(float)
+        col_vals = _parse_numeric_series(df[sensor_mapping[std_name]])
         parsed_sensors[std_name] = col_vals
         if std_name in active_sensors:
             valid_mask &= col_vals.notna() & np.isfinite(col_vals)
@@ -422,7 +675,7 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
         parsed_time = pd.Series(pd.NaT, index=df.index)
 
     excluded_count = int((~valid_mask).sum())
-    df_valid = df.loc[valid_mask].copy()
+    df_valid = df.loc[valid_mask]
     if df_valid.empty:
         raise ValueError(
             "Tidak ada baris valid untuk fitur yang dipilih. Periksa nilai kosong, status OFF, atau flag error sensor."
@@ -433,9 +686,14 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
         work_df[std_name] = parsed_sensors[std_name].loc[df_valid.index].astype(float)
 
     if key_col is not None:
-        work_df["rec_key"] = df_valid[key_col].map(
-            lambda v: f"rec_{int(v):06d}" if str(v).strip().isdigit() else str(v).strip()
-        )
+        key_series = df_valid[key_col]
+        if pd.api.types.is_integer_dtype(key_series):
+            work_df["rec_key"] = [f"rec_{int(v):06d}" for v in key_series.to_numpy()]
+        else:
+            work_df["rec_key"] = [
+                f"rec_{int(s):06d}" if s.isdigit() else s
+                for s in key_series.fillna("").astype(str).str.strip().tolist()
+            ]
     else:
         work_df["rec_key"] = [f"rec_{i + 1:06d}" for i in range(len(df_valid))]
 
@@ -461,31 +719,25 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
     n_total = len(work_df)
     split_idx = int(n_total * TRAIN_RATIO)
 
-    joblib_path = _find_aligned_joblib()
-    use_joblib = (joblib_path is not None) and (len(active_sensors) == 4)
-    bundle_comp = None
+    joblib_path, bundle_comp = (
+        _load_aligned_joblib_cached() if len(active_sensors) == 4 else (None, None)
+    )
+    use_joblib = joblib_path is not None and bundle_comp is not None
 
     if use_joblib:
-        try:
-            raw_bundle = joblib.load(joblib_path)
-            bundle_comp = _extract_bundle_components(raw_bundle)
-            if bundle_comp is None:
-                print("[SPPG] Struktur bundle joblib tidak lengkap, fallback ke sklearn.")
-                use_joblib = False
-        except Exception as exc:
-            print(f"[SPPG] Gagal memuat {joblib_path}: {exc}")
-            use_joblib = False
-
-    if use_joblib and bundle_comp is not None:
         report(45)
         b_cols = bundle_comp["feature_cols"]
         if b_cols is not None and len(b_cols) > 0 and all(c in feat_df.columns for c in b_cols):
-            X_all_raw = feat_df[b_cols].values
+            X_all_raw = feat_df[b_cols].to_numpy()
         else:
-            X_all_raw = feat_df[model_features].values
+            X_all_raw = feat_df[model_features].to_numpy()
 
-        if bundle_comp["imputer"] is not None:
-            X_all_raw = bundle_comp["imputer"].transform(X_all_raw)
+        imp = bundle_comp["imputer"]
+        if imp is not None:
+            if not hasattr(imp, "_fill_dtype") and hasattr(imp, "statistics_"):
+                imp._fill_dtype = imp.statistics_.dtype
+            X_all_raw = imp.transform(X_all_raw)
+
         if bundle_comp["scaler"] is not None:
             X_all_scaled = bundle_comp["scaler"].transform(X_all_raw)
         else:
@@ -498,8 +750,8 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
         model_ocsvm = bundle_comp["model_ocsvm"]
 
         report(62)
-        if_pred_all_raw = model_if.predict(X_all_scaled)
         if_dec_all = model_if.decision_function(X_all_scaled)
+        if_pred_all_raw = np.where(if_dec_all >= 0.0, 1, -1)
 
         if bundle_comp["if_low"] is not None and bundle_comp["if_high"] is not None:
             if_score_all = kalibrasi_dari_bounds(if_dec_all, bundle_comp["if_low"], bundle_comp["if_high"])
@@ -528,7 +780,7 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
         source_oc_label = f"joblib:{joblib_path.name}"
     else:
         report(38)
-        X_all_raw = feat_df[model_features].values
+        X_all_raw = feat_df[model_features].to_numpy()
         imputer = SimpleImputer(strategy="median")
         scaler = StandardScaler()
 
@@ -545,8 +797,8 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
         )
         model_if.fit(X_train_scaled)
 
-        if_pred_all_raw = model_if.predict(X_all_scaled)
         if_dec_all = model_if.decision_function(X_all_scaled)
+        if_pred_all_raw = np.where(if_dec_all >= 0.0, 1, -1)
         if_score_all = kalibrasi_skor_anomali(if_dec_all, if_dec_all[:split_idx])
 
         report(66)
@@ -615,14 +867,14 @@ def run_sppg_ml_analysis(selected_features=None, progress_callback=None):
 
     report(94)
 
-    is_test_split = [1 if i >= split_idx else 0 for i in range(n_total)]
+    is_test_split = [0] * split_idx + [1] * (n_total - split_idx)
     records = list(
         zip(
             work_df["waktu_table"].tolist(),
-            np.round(work_df["suhu_ruang"].values, 2).tolist(),
-            np.round(work_df["kelembapan"].values, 2).tolist(),
-            np.round(work_df["kadar_gas"].values, 0).astype(int).tolist(),
-            np.round(work_df["debu_pm25"].values, 2).tolist(),
+            np.round(work_df["suhu_ruang"].to_numpy(), 2).tolist(),
+            np.round(work_df["kelembapan"].to_numpy(), 2).tolist(),
+            np.round(work_df["kadar_gas"].to_numpy(), 0).astype(int).tolist(),
+            np.round(work_df["debu_pm25"].to_numpy(), 2).tolist(),
             if_tier_all.tolist(),
             np.round(if_score_all, 2).tolist(),
             oc_tier_all.tolist(),
