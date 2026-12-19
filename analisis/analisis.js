@@ -122,8 +122,8 @@
   }
 
   function progressLabelFor(pct) {
-    if (pct < 35) return 'Mengambil data dari Supabase...';
-    if (pct < 70) return 'Mengevaluasi model Isolation Forest & One-Class SVM...';
+    if (pct < 25) return 'Mengambil data dari Supabase...';
+    if (pct < 65) return 'Melatih & mengevaluasi model...';
     if (pct < 100) return 'Menghitung skor risiko & ringkasan...';
     return 'Analisis selesai';
   }
@@ -394,6 +394,65 @@
     renderTable();
   }
 
+  function initCustomFilterSelect() {
+    const wrap = document.getElementById('ml-detail-filter-wrap');
+    const nativeSelect = document.getElementById('ml-detail-filter');
+    const trigger = document.getElementById('ml-detail-filter-btn');
+    const labelEl = document.getElementById('ml-detail-filter-label');
+    const menu = document.getElementById('ml-detail-filter-menu');
+    if (!wrap || !nativeSelect || !trigger || !labelEl || !menu) return;
+
+    const options = Array.from(menu.querySelectorAll('.custom-select-option'));
+
+    const setOpen = (open) => {
+      wrap.classList.toggle('open', open);
+      trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menu.hidden = !open;
+    };
+
+    const syncUI = (value) => {
+      let matchedLabel = '';
+      options.forEach((opt) => {
+        const isSelected = opt.dataset.value === value;
+        opt.classList.toggle('selected', isSelected);
+        opt.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        if (isSelected) {
+          const span = opt.querySelector('span');
+          matchedLabel = span ? span.textContent.trim() : opt.textContent.trim();
+        }
+      });
+      if (matchedLabel) labelEl.textContent = matchedLabel;
+    };
+
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setOpen(menu.hidden);
+    });
+
+    options.forEach((opt) => {
+      opt.addEventListener('click', () => {
+        const val = opt.dataset.value || 'all';
+        nativeSelect.value = val;
+        syncUI(val);
+        setOpen(false);
+        nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!wrap.contains(e.target)) setOpen(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !menu.hidden) {
+        setOpen(false);
+        trigger.focus();
+      }
+    });
+
+    syncUI(nativeSelect.value || 'all');
+  }
+
   function buildPageItems(current, total) {
     if (total <= 7) {
       return Array.from({ length: total }, (_, i) => i + 1);
@@ -541,20 +600,11 @@
     stopPolling();
     try {
       const res = await fetch(getStatusUrl(jobId), { cache: 'no-store' });
-      const rawText = await res.text();
-      let data = null;
-      try {
-        data = rawText ? JSON.parse(rawText) : null;
-      } catch (_) {
-        data = null;
-      }
-      if (!res.ok) {
-        const msg = (data && (data.error || data.message)) || `HTTP ${res.status}`;
-        throw new Error(msg);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
 
-      const status = String(data?.status || data?.state || '').toLowerCase();
-      const isDone = status === 'done' || status === 'completed' || status === 'finished' || status === 'success' || data?.done === true;
+      const status = String(data.status || data.state || '').toLowerCase();
+      const isDone = status === 'done' || status === 'completed' || status === 'finished' || status === 'success' || data.done === true;
       const isError = status === 'error' || status === 'failed';
 
       if (isDone) {
@@ -575,9 +625,9 @@
         return;
       }
 
-      const pct = Number(data?.progress ?? data?.pct ?? data?.percent ?? 15);
+      const pct = Number(data.progress ?? data.pct ?? data.percent ?? 15);
       setButtonState(true);
-      setProgress(pct, data?.message || progressLabelFor(pct), true);
+      setProgress(pct, data.message || progressLabelFor(pct), true);
       pollTimer = setTimeout(() => pollJob(jobId), 1200);
     } catch (err) {
       saveActiveJob(null);
@@ -591,67 +641,32 @@
     stopPolling();
     showError('');
     setButtonState(true);
-
-    let simPct = 8;
-    setProgress(simPct, progressLabelFor(simPct), true);
-    const progressTimer = setInterval(() => {
-      if (simPct < 28) simPct += 5;
-      else if (simPct < 62) simPct += 4;
-      else if (simPct < 88) simPct += 2;
-      else if (simPct < 94) simPct += 0.5;
-      setProgress(simPct, progressLabelFor(simPct), true);
-    }, 450);
+    setProgress(5, 'Mengambil data dari Supabase...', true);
 
     try {
       const runUrl = (window.SPPG_ANALISIS && window.SPPG_ANALISIS.apiRunUrl) || '/analisis/api/run/';
       const csrf = (window.SPPG_ANALISIS && window.SPPG_ANALISIS.csrfToken) || '';
       const res = await fetch(runUrl, {
         method: 'POST',
-        cache: 'no-store',
-        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
           'X-CSRFToken': csrf,
         },
         body: JSON.stringify({ features: DEFAULT_FEATURES }),
       });
-
-      const rawText = await res.text();
-      let data = null;
-      try {
-        data = rawText ? JSON.parse(rawText) : null;
-      } catch (_) {
-        data = null;
-      }
-
-      if (!res.ok || (data && data.ok === false)) {
-        const msg = (data && (data.error || data.message)) || `HTTP ${res.status}${rawText ? `: ${rawText.slice(0, 140)}` : ''}`;
-        throw new Error(msg);
-      }
-      if (!data) {
-        throw new Error('Respons server kosong atau tidak valid.');
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
 
       if (data.job_id) {
         saveActiveJob(data.job_id);
         pollJob(data.job_id);
       } else {
         setProgress(100, 'Analisis selesai', true);
+        setButtonState(false);
         renderResults(data.result || data);
-        if (data.cached) {
-          showToast('Hasil analisis dimuat dari cache.');
-        } else if (Number.isFinite(Number(data.elapsed_ms))) {
-          const sec = (Number(data.elapsed_ms) / 1000).toFixed(1).replace('.', ',');
-          showToast(`Analisis selesai dalam ${sec} detik.`);
-        } else {
-          showToast('Analisis selesai.');
-        }
       }
     } catch (err) {
-      setProgress(0, 'Gagal', true);
       showError(err.message || 'Failed to fetch');
-    } finally {
-      clearInterval(progressTimer);
       setButtonState(false);
     }
   }
@@ -675,6 +690,8 @@
 
     const filterEl = document.getElementById('ml-detail-filter');
     if (filterEl) filterEl.addEventListener('change', applyFilter);
+
+    initCustomFilterSelect();
 
     const installBtn = document.getElementById('btn-install-app');
     if (installBtn) {

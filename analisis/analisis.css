@@ -68,7 +68,7 @@ select {
   font-family: inherit;
 }
 
-
+/* ---------- Header & Navigasi (100% Identik dengan Kontrol) ---------- */
 .sppg-header {
   background-color: var(--sppg-navy);
   color: #ffffff;
@@ -132,7 +132,6 @@ select {
   font-size: 12.5px;
   color: #e6eefc;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 .sppg-status-dot {
@@ -187,7 +186,7 @@ select {
   border-bottom-color: #ffffff;
 }
 
-
+/* ---------- Tombol (Identik dengan Kontrol) ---------- */
 .btn-primary {
   display: inline-flex;
   align-items: center;
@@ -220,7 +219,7 @@ select {
   cursor: not-allowed;
 }
 
-
+/* ---------- Konten Utama (Max-width & Padding Identik dengan Kontrol) ---------- */
 .sppg-main {
   max-width: 1160px;
   margin: 0 auto;
@@ -261,7 +260,7 @@ select {
   flex-wrap: wrap;
 }
 
-
+/* ---------- Workspace 2 Kolom ---------- */
 .analysis-workspace {
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr);
@@ -275,7 +274,6 @@ select {
   gap: 16px;
   position: sticky;
   top: 16px;
-  min-width: 0;
 }
 
 .analysis-canvas {
@@ -291,7 +289,6 @@ select {
   border-radius: var(--sppg-radius);
   padding: 16px 18px;
   box-shadow: 0 2px 6px rgba(12, 36, 97, 0.04), 0 1px 2px rgba(12, 36, 97, 0.02);
-  overflow: hidden;
 }
 
 .panel-label {
@@ -301,7 +298,7 @@ select {
   margin-bottom: 12px;
 }
 
-
+/* ---------- Parameter Sensor (Tanpa Checkbox) ---------- */
 .sensor-checklist {
   display: flex;
   flex-direction: column;
@@ -344,7 +341,7 @@ select {
   color: var(--sppg-text-muted);
 }
 
-
+/* ---------- Progress & Error ---------- */
 .progress-wrap {
   margin-top: 14px;
   padding-top: 12px;
@@ -392,7 +389,7 @@ select {
   line-height: 1.4;
 }
 
-
+/* ---------- Ringkasan Dataset ---------- */
 .ledger-list {
   margin: 0;
   display: flex;
@@ -426,7 +423,7 @@ select {
   text-align: right;
 }
 
-
+/* ---------- Section Head & Legend ---------- */
 .section-head {
   display: flex;
   align-items: flex-start;
@@ -487,7 +484,7 @@ select {
   color: var(--sppg-text-muted);
 }
 
-
+/* ---------- Perbandingan 2 Metode ---------- */
 .method-compare-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -514,12 +511,6 @@ select {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--sppg-text);
-}
-
-.method-tag {
-  font-size: 11px;
-  color: var(--sppg-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .stacked-bar {
@@ -567,7 +558,7 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-
+/* ---------- Grafik Risiko ---------- */
 .chart-stage {
   width: 100%;
   overflow-x: auto;
@@ -579,25 +570,132 @@ select {
   display: block;
 }
 
-
+/* ---------- Custom Select Dropdown (Selaras Riwayat Data) ---------- */
 .table-controls {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.select-sm {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--sppg-border);
-  border-radius: var(--sppg-radius-sm);
-  background: #ffffff;
-  color: var(--sppg-text);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
+.select-native-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
 }
 
+.custom-select {
+  position: relative;
+  display: inline-block;
+  min-width: 196px;
+}
+
+.custom-select-trigger {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--sppg-border);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--sppg-text);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.custom-select-trigger:hover {
+  border-color: #b8c8ea;
+}
+
+.custom-select-trigger:focus-visible,
+.custom-select.open .custom-select-trigger {
+  outline: none;
+  border-color: var(--sppg-blue);
+  box-shadow: 0 0 0 3px rgba(21, 87, 224, 0.14);
+}
+
+.custom-select-chevron {
+  flex-shrink: 0;
+  color: var(--sppg-text-muted);
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.custom-select.open .custom-select-chevron {
+  color: var(--sppg-blue);
+  transform: rotate(180deg);
+}
+
+.custom-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid var(--sppg-border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(12, 36, 97, 0.12), 0 2px 6px rgba(12, 36, 97, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 60;
+}
+
+.custom-select-option {
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sppg-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.custom-select-option:hover {
+  background: #f5f8ff;
+}
+
+.custom-select-option.selected {
+  background: var(--sppg-blue-soft);
+  color: var(--sppg-blue);
+  font-weight: 600;
+}
+
+.custom-select-check {
+  flex-shrink: 0;
+  color: var(--sppg-blue);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.custom-select-option.selected .custom-select-check {
+  opacity: 1;
+}
+
+/* ---------- Tabel Rincian & Pagination ---------- */
 .table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -614,10 +712,10 @@ select {
 
 .data-table th {
   text-align: left;
-  padding: 9px 8px;
+  padding: 8px 8px;
   background: var(--sppg-surface-soft);
   color: var(--sppg-text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   border-bottom: 1px solid var(--sppg-border);
   white-space: nowrap;
@@ -629,7 +727,6 @@ select {
   color: var(--sppg-text);
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .data-table tbody tr:last-child td {
@@ -640,22 +737,8 @@ select {
   background: #f9fbff;
 }
 
-.data-table th:nth-child(3),
-.data-table td:nth-child(3),
-.data-table th:nth-child(5),
-.data-table td:nth-child(5) {
-  text-align: center;
-}
-
-.data-table th:nth-child(4),
-.data-table td:nth-child(4),
-.data-table th:nth-child(6),
-.data-table td:nth-child(6) {
-  text-align: right;
-}
-
 .table-empty-cell {
-  text-align: center !important;
+  text-align: center;
   color: var(--sppg-text-muted) !important;
   padding: 24px 12px !important;
 }
@@ -669,9 +752,9 @@ select {
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 2.5px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -703,14 +786,12 @@ select {
 .pagination-info {
   font-size: 12px;
   color: var(--sppg-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .pagination-controls {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
 }
 
 .page-btn {
@@ -724,7 +805,6 @@ select {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  font-variant-numeric: tabular-nums;
 }
 
 .page-btn:hover:not(:disabled) {
@@ -744,7 +824,7 @@ select {
   cursor: not-allowed;
 }
 
-
+/* ---------- Toast ---------- */
 .sppg-toast {
   position: fixed;
   right: 20px;
@@ -768,7 +848,7 @@ select {
   transform: translateY(0);
 }
 
-
+/* ---------- Responsif ---------- */
 @media (max-width: 960px) {
   .analysis-workspace {
     grid-template-columns: 1fr;
@@ -823,5 +903,9 @@ select {
 
   .method-compare-grid {
     grid-template-columns: 1fr;
+  }
+
+  .custom-select {
+    min-width: 170px;
   }
 }

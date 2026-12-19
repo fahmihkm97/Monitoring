@@ -1,10 +1,12 @@
+
+{% load static %}
 <!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Analisis Data — Jaga Pangan</title>
-  <link rel="stylesheet" href="{% url 'analisis:serve_css' %}?v=20261217n">
+  <link rel="stylesheet" href="{% static 'analisis.css' %}?v=20261219a">
 </head>
 <body>
   <header class="sppg-header">
@@ -63,6 +65,7 @@
     </div>
 
     <div class="analysis-workspace">
+      <!-- PANEL KIRI: Parameter Sensor & Ringkasan Dataset -->
       <aside class="analysis-rail">
         <section class="panel-card">
           <div class="panel-label">Parameter Sensor</div>
@@ -133,7 +136,9 @@
         </section>
       </aside>
 
+      <!-- AREA KANAN: Perbandingan, Grafik & Tabel -->
       <div class="analysis-canvas">
+        <!-- 1. Perbandingan 2 Metode -->
         <section class="panel-card">
           <div class="section-head">
             <div>
@@ -157,6 +162,7 @@
           </div>
         </section>
 
+        <!-- 2. Grafik Skor Risiko Anomali -->
         <section class="panel-card">
           <div class="section-head">
             <div>
@@ -178,6 +184,7 @@
           </div>
         </section>
 
+        <!-- 3. Tabel Rincian per Pembacaan -->
         <section class="panel-card">
           <div class="section-head">
             <div>
@@ -185,13 +192,62 @@
               <p class="section-sub" id="table-count-sub">Menampilkan 50 baris per halaman</p>
             </div>
             <div class="table-controls">
-              <select class="select-sm" id="ml-detail-filter" aria-label="Filter tingkat risiko">
-                <option value="all">Semua Data</option>
-                <option value="test_only">Hanya Data Uji (30%)</option>
-                <option value="aman">Aman</option>
-                <option value="ringan">Anomali Ringan</option>
-                <option value="kritis">Anomali Kritis</option>
-              </select>
+              <div class="custom-select" id="ml-detail-filter-wrap">
+                <select class="select-native-hidden" id="ml-detail-filter" aria-label="Filter tingkat risiko" tabindex="-1">
+                  <option value="all" selected>Semua Data</option>
+                  <option value="test_only">Hanya Data Uji (30%)</option>
+                  <option value="aman">Aman</option>
+                  <option value="ringan">Anomali Ringan</option>
+                  <option value="kritis">Anomali Kritis</option>
+                </select>
+
+                <button
+                  type="button"
+                  class="custom-select-trigger"
+                  id="ml-detail-filter-btn"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  aria-controls="ml-detail-filter-menu"
+                >
+                  <span class="custom-select-value" id="ml-detail-filter-label">Semua Data</span>
+                  <svg class="custom-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+
+                <div class="custom-select-menu" id="ml-detail-filter-menu" role="listbox" hidden>
+                  <button type="button" class="custom-select-option selected" role="option" data-value="all" aria-selected="true">
+                    <span>Semua Data</span>
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </button>
+                  <button type="button" class="custom-select-option" role="option" data-value="test_only" aria-selected="false">
+                    <span>Hanya Data Uji (30%)</span>
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </button>
+                  <button type="button" class="custom-select-option" role="option" data-value="aman" aria-selected="false">
+                    <span>Aman</span>
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </button>
+                  <button type="button" class="custom-select-option" role="option" data-value="ringan" aria-selected="false">
+                    <span>Anomali Ringan</span>
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </button>
+                  <button type="button" class="custom-select-option" role="option" data-value="kritis" aria-selected="false">
+                    <span>Anomali Kritis</span>
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -230,10 +286,9 @@
   <script>
     window.SPPG_ANALISIS = {
       csrfToken: "{{ csrf_token }}",
-      apiRunUrl: "{% url 'analisis:api_run' %}",
-      apiStatusUrl: "{% url 'analisis:api_status' '__JOB_ID__' %}"
+      apiRunUrl: "{% url 'analisis:api_run' %}"
     };
   </script>
-  <script src="{% url 'analisis:serve_js' %}?v=20261217h"></script>
+  <script src="{% static 'analisis.js' %}?v=20261219a"></script>
 </body>
 </html>
