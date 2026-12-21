@@ -190,20 +190,20 @@
 
       <div class="unit-grid-3">
         <div
-          class="unit-cell{% if not controls.sht31 %} is-off{% endif %}"
-          id="cell-sht31"
+          class="unit-cell{% if not controls.sht30 %} is-off{% endif %}"
+          id="cell-sht30"
         >
           <div class="unit-top">
             <div>
-              <div class="unit-name">SHT31</div>
+              <div class="unit-name">SHT30</div>
               <div class="unit-desc">Suhu dan kelembapan</div>
             </div>
-            <label class="switch" aria-label="SHT31">
+            <label class="switch" aria-label="SHT30">
               <input
                 type="checkbox"
                 class="ctrl-toggle sensor-toggle"
-                data-key="sht31"
-                {% if controls.sht31 %}checked{% endif %}
+                data-key="sht30"
+                {% if controls.sht30 %}checked{% endif %}
                 {% if not controls_loaded %}disabled{% endif %}
               >
               <span class="slider"></span>
@@ -212,12 +212,12 @@
 
           <div class="unit-bottom">
             <span
-              class="unit-status{% if not controls.sht31 %} is-off{% elif not controls.power %} is-warn{% endif %}"
-              id="state-sht31"
+              class="unit-status{% if not controls.sht30 %} is-off{% elif not controls.power %} is-warn{% endif %}"
+              id="state-sht30"
             >
               <span class="unit-status-dot"></span>
               <span class="unit-status-label">
-                {% if not controls.sht31 %}Nonaktif{% elif not controls.power %}Standby{% else %}Aktif{% endif %}
+                {% if not controls.sht30 %}Nonaktif{% elif not controls.power %}Standby{% else %}Aktif{% endif %}
               </span>
             </span>
           </div>

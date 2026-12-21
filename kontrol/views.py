@@ -14,12 +14,12 @@ from monitoring.views import _compute_device_status, _fetch_supabase_records
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_KEYS = ('power', 'mute', 'sht31', 'mq135', 'sharp')
+ALLOWED_KEYS = ('power', 'mute', 'sht30', 'mq135', 'sharp')
 
 DEFAULT_CONTROLS = {
     'power': True,
     'mute': False,
-    'sht31': True,
+    'sht30': True,
     'mq135': True,
     'sharp': True,
 }
@@ -107,13 +107,13 @@ def _build_device_status(controls, loaded, load_error=''):
         'loaded': bool(loaded),
         'power': controls.get('power') if loaded else None,
         'any_sensor': (
-            any(bool(controls.get(k)) for k in ('sht31', 'mq135', 'sharp'))
+            any(bool(controls.get(k)) for k in ('sht30', 'mq135', 'sharp'))
             if loaded
             else None
         ),
         'active': (
             bool(controls.get('power'))
-            and any(bool(controls.get(k)) for k in ('sht31', 'mq135', 'sharp'))
+            and any(bool(controls.get(k)) for k in ('sht30', 'mq135', 'sharp'))
             if loaded
             else None
         ),

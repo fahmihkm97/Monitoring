@@ -1,10 +1,10 @@
 (function () {
-  const SENSOR_KEYS = ['sht31', 'mq135', 'sharp'];
+  const SENSOR_KEYS = ['sht30', 'mq135', 'sharp'];
   const ALL_KEYS = ['power', 'mute', ...SENSOR_KEYS];
   const LABELS = {
     power: 'Power utama',
     mute: 'Mute alarm',
-    sht31: 'SHT31',
+    sht30: 'SHT30',
     mq135: 'MQ-135',
     sharp: 'Sharp GP2Y1010AU0F',
   };
@@ -12,7 +12,7 @@
   const state = {
     power: true,
     mute: false,
-    sht31: true,
+    sht30: true,
     mq135: true,
     sharp: true,
   };

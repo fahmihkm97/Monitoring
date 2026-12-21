@@ -400,7 +400,7 @@ def _fetch_controls_state():
             "reason": "konfigurasi Supabase belum lengkap",
         }
 
-    endpoint = f"{url}/rest/v1/controls?id=eq.1&select=power,sht31,mq135,sharp&limit=1"
+    endpoint = f"{url}/rest/v1/controls?id=eq.1&select=power,sht30,mq135,sharp&limit=1"
     req = urllib.request.Request(
         endpoint,
         headers={
@@ -418,7 +418,7 @@ def _fetch_controls_state():
             power = _to_bool_or_default(row.get("power"), True)
             any_sensor = any(
                 _to_bool_or_default(row.get(col), True)
-                for col in ("sht31", "mq135", "sharp")
+                for col in ("sht30", "mq135", "sharp")
             )
             return {
                 "loaded": True,
