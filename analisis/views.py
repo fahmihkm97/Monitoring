@@ -3,10 +3,19 @@ import json
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
+
+from monitoring.views import (
+    _compute_device_status,
+    _fetch_controls_state,
+    _fetch_supabase_records,
+)
+
 from .services import run_sppg_ml_analysis
 
 APP_DIR = Path(__file__).resolve().parent
@@ -19,6 +28,39 @@ TIER_NAMES = [
     "Anomali Ringan (Waspada)",
     "Anomali Kritis (Bahaya)",
 ]
+
+
+def _get_device_status():
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            fut_records = executor.submit(
+                _fetch_supabase_records,
+                max_rows=1,
+                urutan="terbaru",
+            )
+            fut_ctrl = executor.submit(_fetch_controls_state)
+            records, _, error_msg = fut_records.result()
+            controls_state = fut_ctrl.result()
+
+        if error_msg:
+            return {
+                "state": "offline",
+                "label": "Offline",
+                "age_seconds": None,
+                "last_seen": "--.--.--",
+                "detail": error_msg,
+            }
+
+        latest_rec = records[0] if records else None
+        return _compute_device_status(latest_rec, controls_state)
+    except Exception:
+        return {
+            "state": "offline",
+            "label": "Offline",
+            "age_seconds": None,
+            "last_seen": "--.--.--",
+            "detail": "Gagal menghubungi Supabase.",
+        }
 
 
 def _normalize_features(raw_features):
@@ -52,7 +94,14 @@ def _set_cached_result(cache_key, result):
 
 
 def index(request):
-    return render(request, "analisis.html", {"active_page": "analisis"})
+    return render(
+        request,
+        "analisis.html",
+        {
+            "active_page": "analisis",
+            "device_status": _get_device_status(),
+        },
+    )
 
 
 def serve_css(request):

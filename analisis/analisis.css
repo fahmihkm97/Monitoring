@@ -132,6 +132,15 @@ select {
   font-size: 12.5px;
   color: #e6eefc;
   white-space: nowrap;
+  cursor: default;
+}
+
+.sppg-status-sep {
+  opacity: 0.6;
+}
+
+#header-clock {
+  font-variant-numeric: tabular-nums;
 }
 
 .sppg-status-dot {
@@ -141,6 +150,18 @@ select {
   background-color: var(--sppg-green-dot);
   display: inline-block;
   flex-shrink: 0;
+}
+
+.sppg-status-dot.is-warn {
+  background-color: #f59e0b;
+}
+
+.sppg-status-dot.is-danger {
+  background-color: #ef4444;
+}
+
+.sppg-status-dot.is-muted {
+  background-color: #94a3b8;
 }
 
 .sppg-menu-toggle {

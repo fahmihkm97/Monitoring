@@ -1,25 +1,24 @@
-
 {% load static %}
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Analisis Data — Jaga Pangan</title>
-  <link rel="stylesheet" href="{% static 'analisis.css' %}?v=20261219a">
+  <link rel="stylesheet" href="{% static 'analisis.css' %}?v=20261222-sync1">
 </head>
+
 <body>
   <header class="sppg-header">
     <div class="sppg-header-inner">
       <div class="sppg-header-top">
         <div class="sppg-brand">
           <div class="sppg-logo">
-            <img
-              src="https://images.seeklogo.com/logo-png/62/1/badan-gizi-nasional-logo-png_seeklogo-621679.png"
+            <img src="https://images.seeklogo.com/logo-png/62/1/badan-gizi-nasional-logo-png_seeklogo-621679.png"
               onerror="if(!this.dataset.retry){this.dataset.retry='1';this.src='https://images.seeklogo.com/logo-png/62/2/badan-gizi-nasional-logo-png_seeklogo-621679.png';}"
               alt="Logo Badan Gizi Nasional"
-              style="width: 30px; height: 30px; object-fit: contain; border-radius: 50%; display: block;"
-            >
+              style="width: 30px; height: 30px; object-fit: contain; border-radius: 50%; display: block;">
           </div>
           <div>
             <div class="sppg-brand-title">Jaga Pangan</div>
@@ -28,12 +27,15 @@
         </div>
 
         <div class="sppg-header-actions">
-          <div class="sppg-status-pill">
-            <span class="sppg-status-dot"></span>
-            <span id="header-clock">--.--.--</span>
+          <div class="sppg-status-pill" id="header-status-pill" title="{{ device_status.detail }}">
+            <span
+              class="sppg-status-dot{% if device_status.state == 'delayed' %} is-warn{% elif device_status.state == 'offline' %} is-danger{% elif device_status.state == 'standby' %} is-muted{% endif %}"
+              id="header-status-dot"></span>
+            <span id="header-status-text">{{ device_status.label|default:"Offline" }}</span>
           </div>
           <button type="button" class="btn-primary" id="btn-install-app">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
@@ -57,7 +59,8 @@
     <div class="page-head-row">
       <div>
         <h1 class="page-title">Analisis Data</h1>
-        <p class="page-subtitle">Evaluasi anomali kronologis (70% latih · 30% uji) menggunakan Isolation Forest &amp; One-Class SVM (RBF)</p>
+        <p class="page-subtitle">Evaluasi anomali kronologis (70% latih · 30% uji) menggunakan Isolation Forest &amp;
+          One-Class SVM (RBF)</p>
       </div>
       <div class="page-head-actions">
         <button type="button" class="btn-primary" id="btn-run-analysis">Jalankan Analisis</button>
@@ -143,7 +146,8 @@
           <div class="section-head">
             <div>
               <h2 class="section-title">Perbandingan 2 Metode (30% Data Uji)</h2>
-              <p class="section-sub">Proporsi tingkat risiko Aman (&lt;50), Anomali Ringan (50–79), dan Anomali Kritis (≥80)</p>
+              <p class="section-sub">Proporsi tingkat risiko Aman (&lt;50), Anomali Ringan (50–79), dan Anomali Kritis
+                (≥80)</p>
             </div>
             <div class="tier-legend">
               <span><i class="dot dot-aman"></i> Aman</span>
@@ -153,7 +157,8 @@
           </div>
 
           <div class="empty-box" id="compare-empty">
-            Klik <strong>Jalankan Analisis</strong> untuk membandingkan distribusi risiko Isolation Forest dan One-Class SVM (RBF).
+            Klik <strong>Jalankan Analisis</strong> untuk membandingkan distribusi risiko Isolation Forest dan One-Class
+            SVM (RBF).
           </div>
 
           <div class="method-compare-grid" id="compare-content" hidden>
@@ -193,7 +198,8 @@
             </div>
             <div class="table-controls">
               <div class="custom-select" id="ml-detail-filter-wrap">
-                <select class="select-native-hidden" id="ml-detail-filter" aria-label="Filter tingkat risiko" tabindex="-1">
+                <select class="select-native-hidden" id="ml-detail-filter" aria-label="Filter tingkat risiko"
+                  tabindex="-1">
                   <option value="all" selected>Semua Data</option>
                   <option value="test_only">Hanya Data Uji (30%)</option>
                   <option value="aman">Aman</option>
@@ -201,48 +207,59 @@
                   <option value="kritis">Anomali Kritis</option>
                 </select>
 
-                <button
-                  type="button"
-                  class="custom-select-trigger"
-                  id="ml-detail-filter-btn"
-                  aria-haspopup="listbox"
-                  aria-expanded="false"
-                  aria-controls="ml-detail-filter-menu"
-                >
+                <button type="button" class="custom-select-trigger" id="ml-detail-filter-btn" aria-haspopup="listbox"
+                  aria-expanded="false" aria-controls="ml-detail-filter-menu">
                   <span class="custom-select-value" id="ml-detail-filter-label">Semua Data</span>
-                  <svg class="custom-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <svg class="custom-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
                     <polyline points="6 9 12 15 18 9"></polyline>
                   </svg>
                 </button>
 
                 <div class="custom-select-menu" id="ml-detail-filter-menu" role="listbox" hidden>
-                  <button type="button" class="custom-select-option selected" role="option" data-value="all" aria-selected="true">
+                  <button type="button" class="custom-select-option selected" role="option" data-value="all"
+                    aria-selected="true">
                     <span>Semua Data</span>
-                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+                      aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                   </button>
-                  <button type="button" class="custom-select-option" role="option" data-value="test_only" aria-selected="false">
+                  <button type="button" class="custom-select-option" role="option" data-value="test_only"
+                    aria-selected="false">
                     <span>Hanya Data Uji (30%)</span>
-                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+                      aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                   </button>
-                  <button type="button" class="custom-select-option" role="option" data-value="aman" aria-selected="false">
+                  <button type="button" class="custom-select-option" role="option" data-value="aman"
+                    aria-selected="false">
                     <span>Aman</span>
-                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+                      aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                   </button>
-                  <button type="button" class="custom-select-option" role="option" data-value="ringan" aria-selected="false">
+                  <button type="button" class="custom-select-option" role="option" data-value="ringan"
+                    aria-selected="false">
                     <span>Anomali Ringan</span>
-                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+                      aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                   </button>
-                  <button type="button" class="custom-select-option" role="option" data-value="kritis" aria-selected="false">
+                  <button type="button" class="custom-select-option" role="option" data-value="kritis"
+                    aria-selected="false">
                     <span>Anomali Kritis</span>
-                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="custom-select-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+                      aria-hidden="true">
                       <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                   </button>
@@ -266,7 +283,8 @@
               </thead>
               <tbody id="ml-detail-body">
                 <tr>
-                  <td colspan="7" class="table-empty-cell">Belum ada data. Klik <strong>Jalankan Analisis</strong> untuk memulai.</td>
+                  <td colspan="7" class="table-empty-cell">Belum ada data. Klik <strong>Jalankan Analisis</strong> untuk
+                    memulai.</td>
                 </tr>
               </tbody>
             </table>
@@ -289,6 +307,7 @@
       apiRunUrl: "{% url 'analisis:api_run' %}"
     };
   </script>
-  <script src="{% static 'analisis.js' %}?v=20261219a"></script>
+  <script src="{% static 'analisis.js' %}?v=20261222-sync1"></script>
 </body>
+
 </html>

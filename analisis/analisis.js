@@ -110,7 +110,7 @@
     try {
       if (jobId) localStorage.setItem(JOB_STORAGE_KEY, jobId);
       else localStorage.removeItem(JOB_STORAGE_KEY);
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function getStatusUrl(jobId) {

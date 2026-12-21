@@ -4,8 +4,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SPPG Monitor — Gudang Bahan Pangan</title>
-  <link rel="stylesheet" href="{% static 'monitoring.css' %}?v=20261217b">
+  <title>Monitoring — Jaga Pangan</title>
+  <meta name="theme-color" content="#0c2461">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Jaga Pangan">
+  <link rel="icon" type="image/png" sizes="192x192" href="{% url 'monitoring:pwa_icon' 192 %}?v={{ icon_version }}">
+  <link rel="manifest" href="{% url 'monitoring:manifest' %}">
+  <link rel="apple-touch-icon" href="{% url 'monitoring:pwa_icon' 192 %}?v={{ icon_version }}">
+  <link rel="stylesheet" href="{% static 'monitoring.css' %}?v=20261222-noscroll">
 </head>
 <body>
   <header class="sppg-header">
@@ -14,10 +21,10 @@
         <div class="sppg-brand">
           <div class="sppg-logo">
             <img
-              src="https://images.seeklogo.com/logo-png/62/1/badan-gizi-nasional-logo-png_seeklogo-621679.png"
-              onerror="if(!this.dataset.retry){this.dataset.retry='1';this.src='https://images.seeklogo.com/logo-png/62/2/badan-gizi-nasional-logo-png_seeklogo-621679.png';}"
+              src="{% url 'monitoring:pwa_icon' 192 %}?v={{ icon_version }}"
+              onerror="if(!this.dataset.retry){this.dataset.retry='1';this.src='https://images.seeklogo.com/logo-png/62/1/badan-gizi-nasional-logo-png_seeklogo-621679.png';}else if(this.dataset.retry==='1'){this.dataset.retry='2';this.src='https://images.seeklogo.com/logo-png/62/2/badan-gizi-nasional-logo-png_seeklogo-621679.png';}"
               alt="Logo Badan Gizi Nasional"
-              style="width: 30px; height: 30px; object-fit: contain; border-radius: 50%; display: block;"
+              style="width: 34px; height: 34px; object-fit: contain; border-radius: 50%; display: block;"
             >
           </div>
           <div>
@@ -27,9 +34,9 @@
         </div>
 
         <div class="sppg-header-actions">
-          <div class="sppg-status-pill" id="header-status-pill">
-            <span class="sppg-status-dot" id="header-status-dot"></span>
-            <span id="header-status-text">{{ updated_at }}</span>
+          <div class="sppg-status-pill" id="header-status-pill" title="{{ device_status.detail }}">
+            <span class="sppg-status-dot{% if device_status.state == 'delayed' %} is-warn{% elif device_status.state == 'offline' %} is-danger{% elif device_status.state == 'standby' %} is-muted{% endif %}" id="header-status-dot"></span>
+            <span id="header-status-text">{{ device_status.label }}</span>
           </div>
           <button type="button" class="btn-primary" id="btn-install-app">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -53,29 +60,34 @@
   </header>
 
   <main class="sppg-main">
+    <div class="alert-banner" id="global-alert-banner" role="alert" {% if not supabase_error %}hidden{% endif %}>
+      <span id="global-alert-text">{{ supabase_error }}</span>
+      <button type="button" class="btn-outline btn-sm" onclick="location.reload()">Muat Ulang</button>
+    </div>
+
     <!-- TAB 1: MONITORING -->
     <section id="tab-monitoring" class="tab-panel active">
       <div class="card status-banner">
         <div class="status-banner-main">
           <span class="status-banner-label">Status Gudang</span>
-          <span class="status-banner-value{% if latest.status == 'Waspada' %} is-warn{% elif latest.status == 'Bahaya' %} is-danger{% endif %}" id="banner-status-badge">
+          <span class="status-banner-value{% if device_status.state == 'standby' or device_status.state == 'offline' %} is-muted{% elif latest.status == 'Waspada' %} is-warn{% elif latest.status == 'Bahaya' %} is-danger{% endif %}" id="banner-status-badge">
             <span class="status-banner-dot"></span>
             <span id="banner-status-text">{{ latest.status }}</span>
           </span>
         </div>
         <div class="status-banner-time">
-          Diperbarui pukul <strong id="banner-updated-time">{{ updated_at }}</strong>
+          <span id="banner-updated-label">{{ updated_label }}</span> <strong id="banner-updated-time">{{ updated_at }}</strong>
         </div>
       </div>
 
       <div class="sensor-grid">
         <div class="sensor-card">
           <div>
-            <div class="sensor-meta"><span class="sppg-status-dot"></span> SHT31</div>
+            <div class="sensor-meta"><span class="sppg-status-dot {{ sensor_dots.suhu }}" id="dot-suhu"></span> SHT31</div>
             <div class="sensor-name">Suhu ruangan</div>
             <div class="sensor-reading">
-              <span class="sensor-val" id="val-suhu">{{ latest.suhu }}</span>
-              <span class="sensor-unit">°C</span>
+              <span class="sensor-val" id="val-suhu">{{ latest.suhu_text }}</span>
+              <span class="sensor-unit" id="unit-suhu"{% if latest.suhu_text == '–' %} hidden{% endif %}>°C</span>
             </div>
           </div>
           <div class="sparkline-box" id="spark-suhu"></div>
@@ -83,11 +95,11 @@
 
         <div class="sensor-card">
           <div>
-            <div class="sensor-meta"><span class="sppg-status-dot"></span> SHT31</div>
+            <div class="sensor-meta"><span class="sppg-status-dot {{ sensor_dots.kelembapan }}" id="dot-kelembapan"></span> SHT31</div>
             <div class="sensor-name">Kelembapan</div>
             <div class="sensor-reading">
-              <span class="sensor-val" id="val-kelembapan">{{ latest.kelembapan }}</span>
-              <span class="sensor-unit">% RH</span>
+              <span class="sensor-val" id="val-kelembapan">{{ latest.kelembapan_text }}</span>
+              <span class="sensor-unit" id="unit-kelembapan"{% if latest.kelembapan_text == '–' %} hidden{% endif %}>% RH</span>
             </div>
           </div>
           <div class="sparkline-box" id="spark-kelembapan"></div>
@@ -95,11 +107,11 @@
 
         <div class="sensor-card">
           <div>
-            <div class="sensor-meta"><span class="sppg-status-dot"></span> MQ-135</div>
+            <div class="sensor-meta"><span class="sppg-status-dot {{ sensor_dots.gas }}" id="dot-gas"></span> MQ-135</div>
             <div class="sensor-name">Respons gas</div>
             <div class="sensor-reading">
-              <span class="sensor-val" id="val-gas">{{ latest.gas }}</span>
-              <span class="sensor-unit">ADC</span>
+              <span class="sensor-val" id="val-gas">{{ latest.gas_text }}</span>
+              <span class="sensor-unit" id="unit-gas"{% if latest.gas_text == '–' %} hidden{% endif %}>ADC</span>
             </div>
           </div>
           <div class="sparkline-box" id="spark-gas"></div>
@@ -107,11 +119,11 @@
 
         <div class="sensor-card">
           <div>
-            <div class="sensor-meta"><span class="sppg-status-dot"></span> Sharp GP2Y</div>
+            <div class="sensor-meta"><span class="sppg-status-dot {{ sensor_dots.debu }}" id="dot-debu"></span> Sharp GP2Y1010AU0F</div>
             <div class="sensor-name">Debu PM2.5</div>
             <div class="sensor-reading">
-              <span class="sensor-val" id="val-debu">{{ latest.debu }}</span>
-              <span class="sensor-unit">µg/m³</span>
+              <span class="sensor-val" id="val-debu">{{ latest.debu_text }}</span>
+              <span class="sensor-unit" id="unit-debu"{% if latest.debu_text == '–' %} hidden{% endif %}>µg/m³</span>
             </div>
           </div>
           <div class="sparkline-box" id="spark-debu"></div>
@@ -128,15 +140,15 @@
           <div class="risk-list">
             <div class="risk-row">
               <span class="risk-row-label">Titik embun</span>
-              <span class="risk-row-val" id="risk-dew-point">{{ dew_point }} °C</span>
+              <span class="risk-row-val" id="risk-dew-point">{% if dew_point == '–' %}–{% else %}{{ dew_point }} °C{% endif %}</span>
             </div>
             <div class="risk-row">
               <span class="risk-row-label">Margin embun</span>
-              <span class="risk-row-val" id="risk-dew-margin">{{ dew_margin }} °C</span>
+              <span class="risk-row-val" id="risk-dew-margin">{% if dew_margin == '–' %}–{% else %}{{ dew_margin }} °C{% endif %}</span>
             </div>
             <div class="risk-row">
-              <span class="risk-row-label">Jam stres</span>
-              <span class="risk-row-val" id="risk-stress-hours">{{ stress_hours }} jam</span>
+              <span class="risk-row-label" title="{% if has_stress_col %}Total akumulasi jam stres dari database{% else %}Dihitung dari jendela 45 menit terakhir (maks. 0,75 jam){% endif %}">{% if has_stress_col %}Jam stres{% else %}Jam stres (45 mnt){% endif %}</span>
+              <span class="risk-row-val" id="risk-stress-hours">{% if stress_hours == '–' %}–{% else %}{{ stress_hours }} jam{% endif %}</span>
             </div>
           </div>
           <a href="{% url 'analisis:index' %}" class="btn-outline btn-block">
@@ -152,7 +164,7 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Suhu ruangan, 45 menit terakhir</h2>
+              <h2 class="card-title" id="chart-title-temp">Suhu ruangan, {% if device_status.state == 'standby' or device_status.state == 'offline' %}data terakhir{% else %}45 menit terakhir{% endif %}</h2>
               <p class="card-sub" id="temp-peak-sub">Puncak – °C pukul –</p>
             </div>
             <div class="chart-legend">
@@ -167,7 +179,7 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Kelembapan, 45 menit terakhir</h2>
+              <h2 class="card-title" id="chart-title-rh">Kelembapan, {% if device_status.state == 'standby' or device_status.state == 'offline' %}data terakhir{% else %}45 menit terakhir{% endif %}</h2>
               <p class="card-sub" id="rh-peak-sub">Puncak – % RH pukul –</p>
             </div>
             <div class="chart-legend">
@@ -180,7 +192,7 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Gas MQ-135, 45 menit terakhir</h2>
+              <h2 class="card-title" id="chart-title-gas">Gas MQ-135, {% if device_status.state == 'standby' or device_status.state == 'offline' %}data terakhir{% else %}45 menit terakhir{% endif %}</h2>
               <p class="card-sub" id="gas-peak-sub">Puncak – ADC pukul –</p>
             </div>
             <div class="chart-legend">
@@ -194,7 +206,7 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">Kualitas udara (Debu PM2.5), 45 menit terakhir</h2>
+            <h2 class="card-title" id="chart-title-dust">Kualitas udara (Debu PM2.5), {% if device_status.state == 'standby' or device_status.state == 'offline' %}data terakhir{% else %}45 menit terakhir{% endif %}</h2>
             <p class="card-sub" id="dust-peak-sub">Puncak – µg/m³ pukul –</p>
           </div>
           <div class="chart-legend">
@@ -209,7 +221,7 @@
     <section id="tab-riwayat" class="tab-panel">
       <h1 class="page-title">Riwayat Data</h1>
 
-      <div class="summary-grid-4">
+      <div class="summary-grid-4" title="Ringkasan mengikuti filter tanggal, jam, dan status yang aktif">
         <div class="summary-card">
           <div class="summary-label">Total catatan</div>
           <div class="summary-val" id="count-total">–</div>
@@ -274,7 +286,7 @@
             <div class="picker-popover cal-popover" id="popover-tanggal-mulai">
               <div class="cal-header">
                 <button type="button" class="cal-nav-btn" id="cal-prev-month-mulai" aria-label="Bulan sebelumnya">‹</button>
-                <span class="cal-month-title" id="cal-month-title-mulai">Desember 2026</span>
+                <span class="cal-month-title" id="cal-month-title-mulai">–</span>
                 <button type="button" class="cal-nav-btn" id="cal-next-month-mulai" aria-label="Bulan berikutnya">›</button>
               </div>
               <div class="cal-weekdays">
@@ -304,7 +316,7 @@
             <div class="picker-popover cal-popover" id="popover-tanggal-selesai">
               <div class="cal-header">
                 <button type="button" class="cal-nav-btn" id="cal-prev-month-selesai" aria-label="Bulan sebelumnya">‹</button>
-                <span class="cal-month-title" id="cal-month-title-selesai">Desember 2026</span>
+                <span class="cal-month-title" id="cal-month-title-selesai">–</span>
                 <button type="button" class="cal-nav-btn" id="cal-next-month-selesai" aria-label="Bulan berikutnya">›</button>
               </div>
               <div class="cal-weekdays">
@@ -406,7 +418,8 @@
               </button>
             </div>
           </div>
-          
+
+          <!-- 6. Urutan Data -->
           <div class="filter-field sppg-picker" id="picker-order">
             <span class="field-label">Urutan data</span>
             <button type="button" class="picker-trigger" id="trigger-order" aria-expanded="false">
@@ -429,6 +442,8 @@
         </div>
       </div>
 
+      <div class="alert-banner is-warn" id="riwayat-truncation-banner" role="status" hidden></div>
+
       <div class="card">
         <div class="card-head">
           <div>
@@ -436,21 +451,13 @@
             <p class="card-sub" id="dl-row-count">Memuat data Supabase...</p>
           </div>
           <div class="table-toolbar">
-            <button type="button" class="btn-outline" id="btn-reset-stress">
+            <button type="button" class="btn-outline" id="btn-clear-filtered" title="Mengosongkan baris di layar saja tanpa menghapus data di Supabase">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
               </svg>
-              <span>Reset Jam Stres</span>
-            </button>
-            <button type="button" class="btn-danger-outline" id="btn-clear-filtered">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                <line x1="10" y1="11" x2="10" y2="17"></line>
-                <line x1="14" y1="11" x2="14" y2="17"></line>
-              </svg>
-              <span>Hapus Terfilter</span>
+              <span>Bersihkan Tampilan</span>
             </button>
           </div>
         </div>
@@ -482,16 +489,18 @@
 
   <div class="sppg-toast" id="sppg-toast" role="status" aria-live="polite"></div>
 
-  <script id="initial-records-data" type="application/json">{{ initial_records_json|safe }}</script>
-  <script id="initial-counts-data" type="application/json">{{ initial_counts_json|safe }}</script>
+  {{ initial_chart_records|json_script:"initial-chart-records" }}
+  {{ initial_table_records|json_script:"initial-table-records" }}
+  {{ initial_counts|json_script:"initial-counts-data" }}
+  {{ initial_meta|json_script:"initial-meta-data" }}
   <script>
     window.SPPG_CONFIG = {
       csrfToken: "{{ csrf_token }}",
       apiDataUrl: "{% url 'monitoring:api_data' %}",
       downloadCsvUrl: "{% url 'monitoring:download_csv' %}",
-      supabaseError: "{{ supabase_error|escapejs }}"
+      swUrl: "{% url 'monitoring:sw' %}"
     };
   </script>
-  <script src="{% static 'monitoring.js' %}?v=20261217d"></script>
+  <script src="{% static 'monitoring.js' %}?v=20261222-noscroll"></script>
 </body>
 </html>
