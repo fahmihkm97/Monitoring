@@ -42,8 +42,8 @@ STATUS_IN_MAP = {
     "Bahaya": f"{STATUS_COL}=in.(Bahaya,BAHAYA,Kritis,KRITIS)",
 }
 
-CSS_VERSION = "20261221-m4"
-JS_VERSION = "20261221-m4"
+CSS_VERSION = "20261222-noscroll"
+JS_VERSION = "20261222-noscroll"
 PWA_ICON_VERSION = "bgn1"
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 BGN_LOGO_FALLBACK_URLS = (
